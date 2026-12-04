@@ -1,7 +1,7 @@
 import REGISTRY from "../providers/registry/index.js";
 // PROVIDER_MODELS now built from providers/registry (transport + models co-located)
 import { PROVIDER_MODELS } from "../providers/index.js";
-import { modelQuotaFamily, modelStrip, modelTargetFormat, modelSupportedFormats, normalizeModelId } from "../providers/models/schema.js";
+import { modelQuotaFamily, modelStrip, modelTargetFormat, modelSupportedFormats, modelParams, normalizeModelId } from "../providers/models/schema.js";
 import { CODEX_REVIEW_SUFFIX, isMuseSparkModel, opencodeFamilyFormats } from "../providers/models/helpers.js";
 import { FORMATS } from "../translator/formats.js";
 import { getThinkingLevels } from "../providers/thinkingLevels.js";
@@ -120,6 +120,31 @@ export function getModelMeta(aliasOrId, modelId) {
   return findModel(PROVIDER_MODELS[aliasOrId], modelId, aliasOrId) || null;
 }
 
+// Extra request params a model declares (registry `params`), e.g. ["input_type"].
+// Empty array when the model declares none — callers treat that as "no extra params".
+export function getModelParams(aliasOrId, modelId) {
+  return modelParams(findModel(PROVIDER_MODELS[aliasOrId], modelId, aliasOrId));
+}
+
+// Requested level → tier suffixes to try, most specific first; the last one is the
+// collapsed tier every tiered family has. A promoted tier (xhigh/max) is only honored on
+// a tier-preset entry whose upstreamModelId carries the same "(level)" — e.g. ag
+// gemini-4-hydrogen-xhigh — so standalone ids such as ws/gpt-5.4-xhigh never get
+// picked up by a reasoning_effort sent for gpt-5.4.
+const TIER_FALLBACKS = { xhigh: ["xhigh", "high"], max: ["max", "xhigh", "high"], minimal: ["low"] };
+
+function findTierEntry(models, baseId, level, aliasOrId) {
+  const tiers = TIER_FALLBACKS[level] || [level];
+  for (const [i, tier] of tiers.entries()) {
+    const entry = findModel(models, `${baseId}-${tier}`, aliasOrId);
+    if (!entry) continue;
+    const isPromoted = i < tiers.length - 1;
+    if (isPromoted && !String(entry.upstreamModelId || "").endsWith(`(${tier})`)) continue;
+    return { entry, tier };
+  }
+  return null;
+}
+
 export function getModelUpstreamId(aliasOrId, modelId, clientBody = null, effortOverride = null) {
   // Normalize both "(level)" and valid Codex "-level" suffixes to the same
   // parenthesized form so applyThinking and usage attribution see one shape.
@@ -192,9 +217,9 @@ export function getModelUpstreamId(aliasOrId, modelId, clientBody = null, effort
   if (disabledThinkingFallback) tier = "low";
 
   // Look for tiered variant first if a tier was requested (e.g. gemini-3.8-flash-high)
-  const tieredId = tier ? `${baseId}-${tier}` : null;
-  const tieredModel = tieredId && findModel(models, tieredId, aliasOrId);
-  const found = tieredModel || findModel(models, baseId, aliasOrId);
+  const tierHit = tier ? findTierEntry(models, baseId, tier, aliasOrId) : null;
+  const effectiveTier = tierHit?.tier || (TIER_FALLBACKS[tier]?.at(-1) ?? tier);
+  const found = tierHit?.entry || findModel(models, baseId, aliasOrId);
   const resolvedId = found?.upstreamModelId || found?.id;
   if (resolvedId) {
     const presetMatch = resolvedId.match(/\([^()]+\)\s*$/);
@@ -204,7 +229,7 @@ export function getModelUpstreamId(aliasOrId, modelId, clientBody = null, effort
       ? `(${fixedLevel})`
       : disabledThinkingFallback
         ? "(low)"
-        : requestedSuffix || (presetSuffix && tier ? `(${tier})` : presetSuffix);
+        : requestedSuffix || (presetSuffix && effectiveTier ? `(${effectiveTier})` : presetSuffix);
     return resolvedBase + resolvedSuffix;
   }
   if (aliasOrId === "cx" && typeof baseId === "string" && baseId.endsWith(CODEX_REVIEW_SUFFIX)) {
