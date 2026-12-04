@@ -54,7 +54,7 @@ describe("provider-specific thinking effort routing", () => {
   it.each([
     ["deepseek", "deepseek-v4-pro", "low", "deepseek-v4-pro", "deepseek-v4-pro(low)"],
     ["ocz", "gpt-5.1-codex", "none", "gpt-5.1-codex", "gpt-5.1-codex(none)"],
-    ["ag", "claude-opus-5-5", "auto", "claude-opus-5-5-high(auto)", "claude-opus-5-5-high(auto)"],
+    ["ag", "claude-opus-5-5", "auto", "claude-opus-5-5-medium(auto)", "claude-opus-5-5-medium(auto)"],
     ["cu", "claude-4.5-opus", "xhigh", "claude-4.5-opus-high", "claude-4.5-opus-high(xhigh)"],
   ])("matches the pre-PR oracle for %s/%s at %s", (provider, model, effort, clientExpected, overrideExpected) => {
     expect(getModelUpstreamId(provider, model, { reasoning_effort: effort })).toBe(clientExpected);

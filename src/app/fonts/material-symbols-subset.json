@@ -1,7 +1,7 @@
 {
   "source": "material-symbols@0.44.12 (outlined)",
-  "sha256": "fa7a348878000a1e25f1f02f34528b299bb005f6888a2a688dc8901e0fe44010",
-  "bytes": 136924,
+  "sha256": "14a2b2eb186109bb6193cf2c188b6c5447ac9d37993f240dea390949630639eb",
+  "bytes": 137352,
   "icons": [
     "1k",
     "2d",
@@ -85,6 +85,7 @@
     "delete",
     "deployed_code",
     "description",
+    "design_services",
     "desktop_windows",
     "details",
     "developer_board",
@@ -188,7 +189,6 @@
     "overview",
     "padding",
     "pages",
-    "paid",
     "password",
     "pattern",
     "pause",
@@ -300,6 +300,7 @@
     "volunteer_activism",
     "vpn_key",
     "vpn_lock",
+    "wallet",
     "warning",
     "water_drop",
     "web",

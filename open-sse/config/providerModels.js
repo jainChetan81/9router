@@ -62,10 +62,9 @@ function shouldRouteDisabledThinkingToLow(models, baseId, requestedTier, aliasOr
 
 function normalizeThinkingTier(tier) {
   if (typeof tier !== "string") return tier;
-  const normalized = tier.toLowerCase().trim();
-  if (normalized === "xhigh" || normalized === "max") return "high";
-  if (normalized === "minimal") return "low";
-  return normalized;
+  // xhigh, max and minimal stay as requested: findTierEntry falls back to the
+  // collapsed tier (high or low) when a model has no promoted tier preset.
+  return tier.toLowerCase().trim();
 }
 
 export function isValidModel(aliasOrId, modelId, passthroughProviders = new Set()) {
