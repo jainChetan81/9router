@@ -277,7 +277,11 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
   switch (fmt) {
     case "openai": {
       if (none && canDisable) { body.reasoning_effort = "none"; break; }
-      const level = toLevel(eff);
+      const rawLevel = toLevel(eff);
+      // "thinking" is the z.ai binary toggle, not an OpenAI effort value:
+      // single-level models (openrouter GLM-5.2 / GLM-5.3-flash) get pinned
+      // to it by getFixedEffortLevel, and OpenRouter 400s on it. Map to medium.
+      const level = rawLevel === "thinking" ? "medium" : rawLevel;
       if (level) body.reasoning_effort = normalizeOpenAILevel(level, supportedLevels);
       break;
     }
@@ -286,7 +290,8 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
       // reasoning_effort is rejected by strict upstreams (Meta: "unknown
       // parameter `reasoning_effort`"). "none" is expressed by omitting reasoning.
       if (none && canDisable) { delete body.reasoning; break; }
-      const level = toLevel(eff);
+      const rawLevel = toLevel(eff);
+      const level = rawLevel === "thinking" ? "medium" : rawLevel;
       if (level) {
         const current = body.reasoning && typeof body.reasoning === "object" && !Array.isArray(body.reasoning)
           ? body.reasoning
