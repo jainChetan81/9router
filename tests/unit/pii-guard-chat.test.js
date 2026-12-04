@@ -9,7 +9,7 @@ vi.mock("@/lib/piiGuard/observe.js", () => ({ observeRequest: mocks.observe, blo
 vi.mock("@/lib/localDb", () => ({ getSettings: async () => ({ piiGuard: { mode: mocks.mode } }) }));
 vi.mock("../../src/sse/services/auth.js", () => ({
   getProviderCredentials: mocks.creds, markAccountUnavailable: async () => ({ shouldFallback: false }),
-  clearAccountError: vi.fn(), completeOpenCodeGoQuotaProbe: vi.fn(), extractApiKey: () => null, isValidApiKey: vi.fn(),
+  clearAccountError: vi.fn(), extractApiKey: () => null, isValidApiKey: vi.fn(),
 }));
 vi.mock("../../src/sse/services/model.js", () => ({ getModelInfo: mocks.model, getComboModels: mocks.combos }));
 vi.mock("../../src/sse/services/keyAccess.js", () => ({

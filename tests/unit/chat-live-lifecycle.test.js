@@ -33,7 +33,6 @@ vi.mock("../../src/sse/services/auth.js", () => ({
   getProviderCredentials: mocks.creds,
   markAccountUnavailable: async () => ({ shouldFallback: false }),
   clearAccountError: vi.fn(),
-  completeOpenCodeGoQuotaProbe: vi.fn(),
   extractApiKey: (req) => {
     const h = req?.headers?.get?.("authorization");
     return h?.startsWith("Bearer ") ? h.slice(7) : null;

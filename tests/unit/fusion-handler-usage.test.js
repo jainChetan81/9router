@@ -16,7 +16,6 @@ vi.mock("@/sse/services/auth.js", () => ({
   getProviderCredentials: credentialsMock,
   markAccountUnavailable: vi.fn(async () => ({ shouldFallback: false })),
   clearAccountError: vi.fn(async () => {}),
-  completeOpenCodeGoQuotaProbe: vi.fn(async () => ({ updated: false })),
   extractApiKey: () => null,
   isValidApiKey: vi.fn(async () => false),
 }));

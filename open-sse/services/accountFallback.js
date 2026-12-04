@@ -125,7 +125,6 @@ export function formatRetryAfter(rateLimitedUntil) {
 
 /** Prefix for model lock flat fields on connection record */
 export const MODEL_LOCK_PREFIX = "modelLock_";
-export const OPENCODE_GO_PAID_QUOTA_LOCK = "quotaLock_opencodeGoPaid";
 
 /** Special key used when no model is known (account-level lock) */
 export const MODEL_LOCK_ALL = `${MODEL_LOCK_PREFIX}__all`;
@@ -152,10 +151,9 @@ export function isModelLockActive(connection, model) {
 }
 
 /**
- * Resolve the latest applicable blocker for one connection/model pair.
- * `quotaScope` is supplied by the caller so this helper stays provider-neutral.
+ * Resolve the latest applicable model lock for one connection/model pair.
  */
-export function getConnectionModelAvailability(connection, model, { now = Date.now(), quotaScope = null } = {}) {
+export function getConnectionModelAvailability(connection, model, { now = Date.now() } = {}) {
   if (!connection) return { available: false, retryAt: null, reason: "missing-connection" };
 
   const expiries = [];
@@ -164,12 +162,6 @@ export function getConnectionModelAvailability(connection, model, { now = Date.n
     const value = connection[key];
     const expiry = value ? new Date(value).getTime() : NaN;
     if (Number.isFinite(expiry) && expiry > now) expiries.push({ expiry, reason: "model" });
-  }
-
-  if (quotaScope === "paid") {
-    const retryAt = connection[OPENCODE_GO_PAID_QUOTA_LOCK]?.retryAt;
-    const expiry = retryAt ? new Date(retryAt).getTime() : NaN;
-    if (Number.isFinite(expiry) && expiry > now) expiries.push({ expiry, reason: "quota" });
   }
 
   if (expiries.length === 0) return { available: true, retryAt: null, reason: null };
