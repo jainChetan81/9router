@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const library = await import("/home/chetan/Projects/pii-guard/dist/index.js");
+const library = await import("/home/chetan/Code/pii-guard/dist/index.js");
 const P = await import("../../src/lib/piiGuard/prompts.js");
 const detector = library.createDetector({ known: [{ name: "pin", value: "zx81" }], salt: "abcdef0123456789" });
 const pan = ["ABCPE", "1234", "F"].join(""), mail = ["priya.sharma", "corpmail.in"].join("@");
@@ -173,7 +173,7 @@ describe("prompt store", () => {
     expect(P.search({ q: "***" }).rows).toEqual([]);
   });
   it("observeRequest stores the original prompt masked, with session, while the body is still redacted", async () => {
-    process.env.PII_GUARD_MODULE = "/home/chetan/Projects/pii-guard/dist/index.js";
+    process.env.PII_GUARD_MODULE = "/home/chetan/Code/pii-guard/dist/index.js";
     process.env.PII_GUARD_KNOWN = join(dir, "known.json");
     await writeFile(process.env.PII_GUARD_KNOWN, JSON.stringify({ version: 1, salt: "abcdef0123456789", items: [] }));
     try {
@@ -189,7 +189,7 @@ describe("prompt store", () => {
     } finally { delete process.env.PII_GUARD_MODULE; delete process.env.PII_GUARD_KNOWN; }
   });
   it("never stores a value the request scan found only through sibling context, or a client role", async () => {
-    process.env.PII_GUARD_MODULE = "/home/chetan/Projects/pii-guard/dist/index.js";
+    process.env.PII_GUARD_MODULE = "/home/chetan/Code/pii-guard/dist/index.js";
     process.env.PII_GUARD_KNOWN = join(dir, "known.json");
     await writeFile(process.env.PII_GUARD_KNOWN, JSON.stringify({ version: 1, salt: "abcdef0123456789", items: [] }));
     try {
@@ -206,7 +206,7 @@ describe("prompt store", () => {
     } finally { delete process.env.PII_GUARD_MODULE; delete process.env.PII_GUARD_KNOWN; }
   });
   it("drops context-only values in every body shape, including repeats inside tool input", async () => {
-    process.env.PII_GUARD_MODULE = "/home/chetan/Projects/pii-guard/dist/index.js";
+    process.env.PII_GUARD_MODULE = "/home/chetan/Code/pii-guard/dist/index.js";
     process.env.PII_GUARD_KNOWN = join(dir, "known.json");
     await writeFile(process.env.PII_GUARD_KNOWN, JSON.stringify({ version: 1, salt: "abcdef0123456789", items: [] }));
     try {

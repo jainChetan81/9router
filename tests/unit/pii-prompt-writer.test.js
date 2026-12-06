@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 // The scanner library lives in the separate pii-guard repo. Resolve it from
 // PII_GUARD_MODULE, else this checkout's default build path; skip the suite
 // (a cold CI or a fresh clone) when it is not present.
-const libraryPath = process.env.PII_GUARD_MODULE || "/home/chetan/Projects/pii-guard/dist/index.js";
+const libraryPath = process.env.PII_GUARD_MODULE || "/home/chetan/Code/pii-guard/dist/index.js";
 const describeIfLibrary = existsSync(libraryPath) ? describe : describe.skip;
 
 const library = await import(libraryPath);

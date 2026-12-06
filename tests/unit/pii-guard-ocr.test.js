@@ -14,12 +14,12 @@ describe("real OCR image test", () => {
     const directory = await temp(pathJoin(tmp(), "pii-real-ocr-"));
     const previous = { module: process.env.PII_GUARD_MODULE, events: process.env.PII_GUARD_EVENTS, known: process.env.PII_GUARD_KNOWN };
     try {
-      process.env.PII_GUARD_MODULE = "/home/chetan/Projects/pii-guard/dist/index.js";
+      process.env.PII_GUARD_MODULE = "/home/chetan/Code/pii-guard/dist/index.js";
       process.env.PII_GUARD_EVENTS = pathJoin(directory, "events.jsonl");
       delete process.env.PII_GUARD_KNOWN;
       vi.resetModules();
       const { testImage } = await import("../../src/lib/piiGuard/observe.js");
-      const image = await read("/home/chetan/Projects/9router/public/pii-guard-samples/h02.png");
+      const image = await read("/home/chetan/Code/9router/public/pii-guard-samples/h02.png");
       const result = await testImage(image, { mode: "observe", ocr: { mode: "observe" } }, "basic", { sample: "h02" });
       expect(result).toMatchObject({ status: expect.any(String), mode: "basic", findings: expect.any(Array) });
       const audit = await read(process.env.PII_GUARD_EVENTS, "utf8");
