@@ -67,6 +67,8 @@ const PATTERN_THINKING = [
   // deepseek wire branch clamps max→high when the declared set lacks it).
   { provider: "opencode", pattern: "*mimo*v2.6*", levels: ["none", "minimal", "low", "medium", "high", "xhigh", "max"] },
   { pattern: "*mimo*v2.6*", levels: ["none", "low", "medium", "high", "xhigh"] },
+  // MiniMax M4 on OpenCode Go accepts low|medium|high|xhigh|max (400 lists them); no none.
+  { provider: "opencode-go", pattern: "minimax-m4", levels: ["low", "medium", "high", "xhigh", "max"] },
   // mimo-v2.5-pro on opencode-go rejects reasoning_effort "max" (probed live); v2.5 accepts it.
   { pattern: "*mimo*v2.5-pro*", levels: ["none", "low", "medium", "high", "xhigh"] },
   // DeepSeek v4.* (Alibaba MaaS, probed live): effort low|medium|high|xhigh|max

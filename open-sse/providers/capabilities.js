@@ -296,6 +296,10 @@ export const PROVIDER_CAPABILITIES = {
     // maxOutput 128000 for this id (the provider override short-circuits before the
     // catalog overlay, so maxOutput must be stated here too).
     "claude-haiku-5-5": { vision: true, reasoning: true, search: true, thinkingFormat: "claude-adaptive", contextWindow: 1000000, maxOutput: 128000 },
+    // MiniMax M4 on OpenCode Go takes OpenAI reasoning_effort (low|medium|high|xhigh|max,
+    // probed live 2026-12-16). The global *minimax* pattern pins it to the binary
+    // "thinking" level, which Go rejects with 400 "invalid reasoning_effort".
+    "minimax-m4": { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 262144 },
   },
   // GitHub Copilot routes Claude to its Anthropic-native /v1/messages shim, which applies
   // Anthropic's per-model thinking rules. claude-haiku-5.5 is adaptive-only there too: the
