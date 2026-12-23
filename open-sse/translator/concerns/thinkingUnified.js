@@ -382,9 +382,7 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
         // GLM-5.3 only accepts exactly low|high|max (anything else errors); GLM-5.2 accepts
         // a wider set but z.ai maps low/medium->high and xhigh->max server-side anyway, so
         // this 3-value mapping matches both.
-        // A host that declares its own levels gets the level as asked.
-        body.reasoning_effort = caps.thinkingLevels?.includes(zaiLvl) ? zaiLvl
-          : (zaiLvl === "low" || zaiLvl === "minimal") ? "low"
+        body.reasoning_effort = (zaiLvl === "low" || zaiLvl === "minimal") ? "low"
           : (zaiLvl === "high" || zaiLvl === "medium") ? "high"
           : "max";
       }

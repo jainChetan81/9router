@@ -461,10 +461,10 @@ export const PROVIDER_CAPABILITIES = {
     "step-5": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, thinkingLevels: FULL_EFFORT, contextWindow: 1000000, maxOutput: 65536 },
     // Go rejects any GLM-5.4 level except low|high|max. With no level named, send none.
     "glm-5.4": { vision: true, pdf: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, thinkingLevels: SPARSE_EFFORT, thinkingDefaultLevel: null, contextWindow: 1000000, maxOutput: 131072 },
-    // Go reads every GLM-5.3 level itself (probed live 2026-12-23). The global *glm-5.3*
-    // pattern declares one level only, which pinned each request to "max". Without a
-    // client level it stays "max".
-    "glm-5.3": { reasoning: true, thinkingFormat: "zai", thinkingEffortSupported: true, thinkingCanDisable: false, thinkingLevels: EFFORT_WITH_MINIMAL, thinkingDefaultLevel: "max", contextWindow: 1000000, maxOutput: 128000 },
+    // The global *glm-5.3* pattern declares one level only, which pinned each request to
+    // "max". Z.ai documents low, high and max (medium means high). Without a client level
+    // it stays "max".
+    "glm-5.3": { reasoning: true, thinkingFormat: "zai", thinkingEffortSupported: true, thinkingCanDisable: false, thinkingLevels: SPARSE_EFFORT, thinkingDefaultLevel: "max", contextWindow: 1000000, maxOutput: 128000 },
     "minimax-m4": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, thinkingLevels: FULL_EFFORT, contextWindow: 1000000, maxOutput: 262144 },
     "qwen4-max": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "claude-adaptive", thinkingLevels: QWEN_EFFORT, contextWindow: 1000000, maxOutput: 262144 },
     // Levels below follow each maker's list; Go accepted them all (probed live 2026-12-23).

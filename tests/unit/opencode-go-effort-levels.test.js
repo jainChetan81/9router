@@ -10,8 +10,10 @@ function send(model, body, provider = "opencode-go", format = "openai") {
 }
 
 describe("OpenCode Go effort levels", () => {
-  it.each(["minimal", "low", "medium", "high", "xhigh", "max"])("glm-5.3 sends %s as asked", (level) => {
-    expect(send("glm-5.3", { reasoning_effort: level }).reasoning_effort).toBe(level);
+  it.each([
+    ["none", "low"], ["minimal", "low"], ["low", "low"], ["medium", "high"], ["high", "high"], ["xhigh", "max"], ["max", "max"],
+  ])("glm-5.3 maps %s to %s", (level, sent) => {
+    expect(send("glm-5.3", { reasoning_effort: level }).reasoning_effort).toBe(sent);
   });
 
   it("glm-5.3 reads the level from a Claude request", () => {
