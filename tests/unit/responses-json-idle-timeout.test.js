@@ -104,7 +104,9 @@ describe("non-streaming Responses idle timeout", () => {
       models: ["cx/test", "openai/backup"], handleSingleModel, comboStrategy: "fallback",
       log: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() },
     });
-    await vi.runAllTimersAsync();
+    // The combo reads the database first; arm the idle timer before running the clock.
+    await vi.waitFor(() => expect(handleSingleModel).toHaveBeenCalled(), { timeout: 20_000 });
+    await vi.advanceTimersByTimeAsync(IDLE_MS);
     expect(await pending).toBe(backup);
     expect(handleSingleModel.mock.calls.map(([, model]) => model)).toEqual(["cx/test", "openai/backup"]);
   });
