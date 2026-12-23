@@ -22,7 +22,7 @@ describe("Muse Ember thinking levels include max", () => {
 
   it("opencode-go offers max", () => {
     stubReasoning();
-    expect(getThinkingLevels("opencode-go", "muse-ember-1.1")).toEqual(LEVELS);
+    expect(getThinkingLevels("opencode-go", "muse-ember-1.1")).toEqual(LEVELS.slice(1)); // Go answers 400 to "none"
   });
 
   it("openrouter offers max", () => {

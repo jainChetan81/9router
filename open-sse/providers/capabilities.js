@@ -459,12 +459,27 @@ export const PROVIDER_CAPABILITIES = {
   "opencode-go": {
     ...OPENCODE_FAST_CAPS,
     "step-5": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, thinkingLevels: FULL_EFFORT, contextWindow: 1000000, maxOutput: 65536 },
-    "glm-5.4": { vision: true, pdf: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, thinkingLevels: SPARSE_EFFORT, contextWindow: 1000000, maxOutput: 131072 },
+    // Go rejects any GLM-5.4 level except low|high|max. With no level named, send none.
+    "glm-5.4": { vision: true, pdf: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, thinkingLevels: SPARSE_EFFORT, thinkingDefaultLevel: null, contextWindow: 1000000, maxOutput: 131072 },
+    // Go reads every GLM-5.3 level itself (probed live 2026-12-23). The global *glm-5.3*
+    // pattern declares one level only, which pinned each request to "max". Without a
+    // client level it stays "max".
+    "glm-5.3": { reasoning: true, thinkingFormat: "zai", thinkingEffortSupported: true, thinkingCanDisable: false, thinkingLevels: EFFORT_WITH_MINIMAL, thinkingDefaultLevel: "max", contextWindow: 1000000, maxOutput: 128000 },
     "minimax-m4": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, thinkingLevels: FULL_EFFORT, contextWindow: 1000000, maxOutput: 262144 },
     "qwen4-max": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "claude-adaptive", thinkingLevels: QWEN_EFFORT, contextWindow: 1000000, maxOutput: 262144 },
+    // Levels below follow each maker's list; Go accepted them all (probed live 2026-12-23).
+    "kimi-k3.1-pro": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, thinkingLevels: SPARSE_EFFORT, contextWindow: 1048576, maxOutput: 131072 },
+    // The "kimi" shape folds xhigh into max; K3.2 Flash has both.
+    "kimi-k3.2-flash": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, thinkingLevels: FULL_EFFORT, contextWindow: 1048576, maxOutput: 131072 },
+    "qwen3.8-flash": { reasoning: true, thinkingFormat: "openai", thinkingLevels: ["none", "low", "medium", "xhigh"], thinkingDefaultLevel: null, contextWindow: 262144, maxOutput: 64000 },
+    "gpt-6-luna": { vision: true, reasoning: true, search: true, thinkingFormat: "openai", thinkingLevels: ["none", ...FULL_EFFORT], thinkingDefaultLevel: null, contextWindow: 1050000, maxOutput: 128000 },
+    // On/off models: every level but "none" means on. LongCat ignores reasoning_effort
+    // "none" and turns off only with thinking.type "disabled" (the "deepseek" shape).
+    "hy4": { reasoning: true, thinkingFormat: "openai", thinkingLevels: ["none", "high"], thinkingDefaultLevel: null },
+    "longcat-2.5": { reasoning: true, thinkingFormat: "deepseek", thinkingLevels: ["none", "high"], thinkingDefaultLevel: null },
     // OpenCode Go caps Muse Ember output at 270000 (models.dev opencode-go entry) instead of
     // Meta's 524288. Stated in full because the provider override short-circuits the catalog overlay.
-    "muse-ember-1.1": { vision: true, videoInput: true, pdf: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 270000 },
+    "muse-ember-1.1": { vision: true, videoInput: true, pdf: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, thinkingLevels: EFFORT_WITH_MINIMAL, thinkingDefaultLevel: null, contextWindow: 1048576, maxOutput: 270000 },
     "glm-5.3-flash": { vision: true, videoInput: true, pdf: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 131072 },
     // OpenCode Go's claude-haiku-5-5 rejects `thinking.type.enabled` — the shape the
     // global *claude*haiku* → claude-budget pattern sends — with 400: `"thinking.type.enabled"

@@ -292,6 +292,7 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
       let fallback = "high";
       if (level === "minimal") fallback = "low";
       if (level === "xhigh" || level === "max" || level === "ultra") fallback = supportedLevels.at(-1);
+      if (!supportedLevels.includes(fallback)) fallback = supportedLevels.at(-1);
       eff = { mode: "level", level: fallback };
     }
   }
@@ -311,7 +312,12 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
       // The Responses API nests effort: reasoning:{effort,summary}. A top-level
       // reasoning_effort is rejected by strict upstreams (Meta: "unknown
       // parameter `reasoning_effort`"). "none" is expressed by omitting reasoning.
-      if (none && canDisable) { delete body.reasoning; break; }
+      // A model that declares "none" gets it: without the field it would think at its default.
+      if (none && canDisable) {
+        if (caps.thinkingLevels?.includes("none")) body.reasoning = { effort: "none" };
+        else delete body.reasoning;
+        break;
+      }
       const rawLevel = toLevel(eff);
       const level = rawLevel === "thinking" ? "medium" : rawLevel;
       if (level) {
@@ -376,7 +382,9 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
         // GLM-5.3 only accepts exactly low|high|max (anything else errors); GLM-5.2 accepts
         // a wider set but z.ai maps low/medium->high and xhigh->max server-side anyway, so
         // this 3-value mapping matches both.
-        body.reasoning_effort = (zaiLvl === "low" || zaiLvl === "minimal") ? "low"
+        // A host that declares its own levels gets the level as asked.
+        body.reasoning_effort = caps.thinkingLevels?.includes(zaiLvl) ? zaiLvl
+          : (zaiLvl === "low" || zaiLvl === "minimal") ? "low"
           : (zaiLvl === "high" || zaiLvl === "medium") ? "high"
           : "max";
       }
@@ -499,6 +507,14 @@ export function applyThinking(targetFormat, model, body, provider = null, intent
     return body;
   }
   let cfg = settingConfig || override || intent || extractThinking(body);
+  // The model states what to send when the client names no level: a level, or null for nothing.
+  if ((!cfg || cfg.mode === "auto") && caps.thinkingDefaultLevel !== undefined) {
+    if (!caps.thinkingDefaultLevel) {
+      if (cfg) stripAll(body);
+      return body;
+    }
+    cfg = { mode: "level", level: caps.thinkingDefaultLevel };
+  }
   if (!cfg) return body;
 
   const supportedLevels = getThinkingLevels(provider, cleanModel);
