@@ -1,4 +1,4 @@
-import { statsEmitter, getSlimUsageStats } from "@/lib/db/repos/usageRepo.js";
+import { statsEmitter, getSlimUsageStats, getActiveProviders } from "@/lib/db/repos/usageRepo.js";
 
 export const dynamic = "force-dynamic";
 
@@ -60,11 +60,29 @@ function triggerBroadcast() {
   }
 }
 
+// The small activity frame must not wait for the throttled stats payload.
+function activityFrame() {
+  return encoder.encode(`event: activity\ndata: ${JSON.stringify(getActiveProviders())}\n\n`);
+}
+
+function broadcastActivity() {
+  if (clients.size === 0) return;
+  const frame = activityFrame();
+  for (const client of clients) {
+    try {
+      client.controller.enqueue(frame);
+    } catch {
+      client.cleanup();
+    }
+  }
+}
+
 // Subscribe once to statsEmitter for shared broadcast
 if (!global._usageStreamWired) {
   global._usageStreamWired = true;
   statsEmitter.on("update", triggerBroadcast);
   statsEmitter.on("pending", triggerBroadcast);
+  statsEmitter.on("activity", broadcastActivity);
 }
 
 function ensureKeepalive() {
@@ -124,6 +142,7 @@ export async function GET(request) {
           cachedAt = Date.now();
         }
         controller.enqueue(cachedPayload);
+        controller.enqueue(activityFrame());
       } catch {
         cleanup();
         return;

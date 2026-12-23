@@ -9,8 +9,25 @@ import { buildKiroIdentityHeaders } from "../shared/kiroIdentity.js";
 import { proxyAwareFetch } from "../utils/proxyFetch.js";
 import { injectReasoningContent } from "../utils/reasoningContentInjector.js";
 import { stripUnsupportedParams } from "../translator/concerns/paramSupport.js";
-import { extractClaudeSessionIdFromUserId } from "../utils/claudeCloaking.js";
-import { wantsGeminiLongDecode, withGeminiLongDecode } from "../utils/geminiLongDecode.js";
+import { extractClaudeSessionIdFromUserId, finalizeClaudeRequest, applyClaudeRequestHeaders, isOfficialAnthropicBase, needsClaudeIdentity, ensureClaudeAccountIdentity } from "../utils/claudeCloaking.js";
+import { getGeminiLongDecodeHops, withGeminiLongDecode } from "../utils/geminiLongDecode.js";
+import { claudeTlsFetch, isClaudeTlsReady, isClaudeTlsCertError, disableClaudeTls } from "../services/claudeTlsClient.js";
+
+// wreq-js drives the proxy tunnel itself, so proxyAwareFetch hands it the resolved proxy URL.
+// A cert failure (TLS-inspecting proxy/antivirus) replays once on the native path, which owns the insecure fallback.
+const CLAUDE_TLS_DIRECT_FETCH = Object.assign(
+  async (url, options, proxyUrl) => {
+    try {
+      return await claudeTlsFetch(url, options, proxyUrl);
+    } catch (error) {
+      if (!isClaudeTlsCertError(error)) throw error;
+      disableClaudeTls(error.message);
+      const { directFetch, proxyUrl: _proxyUrl, ...nativeOptions } = options;
+      return proxyAwareFetch(url, nativeOptions, proxyUrl ? { enabled: true, url: proxyUrl } : null);
+    }
+  },
+  { proxyCapable: true }
+);
 
 const CLAUDE_CLIENT_HEADER = /^(user-agent|x-app|x-stainless-.+|anthropic-version|anthropic-beta|anthropic-dangerous-direct-browser-access|x-claude-code-session-id)$/i;
 const CLAUDE_OAUTH_BETAS = "claude-code-20250219,oauth-2025-04-20";
@@ -115,12 +132,27 @@ export class DefaultExecutor extends BaseExecutor {
   // Gemini 4 long decode: a gemini-format request asking for more than one hop's output
   // re-sends the same body with the top-level continuationToken until the model finishes.
   async execute(args) {
+    if (!args.credentials?.claudeNative && needsClaudeIdentity(this.provider, this.config.format, args.credentials)) {
+      await ensureClaudeAccountIdentity(args.credentials, args.proxyOptions, args.log);
+    }
+    if (!args.directFetch && this.usesClaudeCodeWire(args)) {
+      args = { ...args, directFetch: CLAUDE_TLS_DIRECT_FETCH };
+    }
     const result = await super.execute(args);
     if (this.config.format !== "gemini" || !result?.response?.ok) return result;
-    if (!wantsGeminiLongDecode(this.provider, args.model, result.transformedBody?.generationConfig)) return result;
+    const maxHops = getGeminiLongDecodeHops(this.provider, args.model, result.transformedBody?.generationConfig, args.stream);
+    if (!maxHops) return result;
     const nextHop = async (continuationToken) =>
       (await super.execute({ ...args, body: { ...args.body, continuationToken } })).response;
-    return withGeminiLongDecode(result, { stream: args.stream, nextHop, signal: args.signal, log: args.log });
+    return withGeminiLongDecode(result, { stream: args.stream, maxHops, nextHop, signal: args.signal, log: args.log });
+  }
+
+  // Claude OAuth to first-party Anthropic rides the Claude Code TLS/header wire once wreq-js is loaded.
+  // Requests from Claude Code itself keep the native transport.
+  usesClaudeCodeWire({ model, stream, credentials }) {
+    if (this.provider !== "claude" || credentials?.claudeNative) return false;
+    if (!isOfficialAnthropicBase(this.buildUrl(model, stream, 0, credentials))) return false;
+    return isClaudeTlsReady();
   }
 
   transformRequest(model, body, stream, credentials) {
@@ -134,13 +166,40 @@ export class DefaultExecutor extends BaseExecutor {
         delete transformed.stream_options;
       }
       // quirk: some openai-compatible providers reject Anthropic's client_metadata field
-      if (this.config.quirks?.dropClientMetadata) {
+      const quirks = this.config?.quirks;
+      if (quirks?.dropClientMetadata && transformed.client_metadata !== undefined) {
+        if (transformed === body) transformed = { ...transformed };
         delete transformed.client_metadata;
+      }
+      const forceNonEmptyModels = quirks?.forceNonEmptyContentModels;
+      const targetModel = transformed.model || model;
+      if (Array.isArray(forceNonEmptyModels) && forceNonEmptyModels.includes(targetModel)) {
+        if (transformed === body) transformed = { ...transformed };
+        const existingKwargs =
+          transformed.chat_template_kwargs &&
+          typeof transformed.chat_template_kwargs === "object" &&
+          !Array.isArray(transformed.chat_template_kwargs)
+            ? transformed.chat_template_kwargs
+            : {};
+        transformed.chat_template_kwargs = {
+          ...existingKwargs,
+          force_nonempty_content: true,
+        };
       }
       stripUnsupportedParams(this.provider, model, transformed);
     }
 
-    return injectReasoningContent({ provider: this.provider, model, body: transformed });
+    // Fingerprint work must happen on the final business body: token savers,
+    // schema fallbacks and reasoning injection can all reshape it.
+    const finalBody = injectReasoningContent({ provider: this.provider, model, body: transformed });
+    // Claude Code to Anthropic: forward its own body and identity as sent.
+    if (credentials?.claudeNative) return finalBody;
+    return finalizeClaudeRequest(
+      finalBody,
+      this.provider,
+      this.config.format,
+      credentials
+    );
   }
 
   applyNousAttribution(model, body, stream, credentials) {
@@ -248,15 +307,16 @@ export class DefaultExecutor extends BaseExecutor {
     // combo silently falls through to the next model. The model id gates this:
     // a node fronting Kimi or GLM answers on its own ids and never matches, so
     // gateways that would choke on unknown beta flags are left untouched.
-    const isClaudeModel = typeof model === "string" && /^claude-/.test(model);
     const clientBeta = credentials?.rawHeaders?.["anthropic-beta"];
-    if (model && (this.provider === "claude"
-      || (this.provider?.startsWith?.("anthropic-compatible-") && isClaudeModel))) {
-      headers["Anthropic-Beta"] = mergeAnthropicBeta(selectAnthropicBeta(model, body), clientBeta);
-    } else if (this.provider === "anthropic" && clientBeta) {
+    if (this.provider === "anthropic" && clientBeta) {
       headers["Anthropic-Beta"] = mergeAnthropicBeta(headers["Anthropic-Beta"], clientBeta);
+    } else if (this.provider === "claude" && credentials?.claudeNative) {
+      // Claude Code to Anthropic: the client's own identity headers win over the gateway fingerprint.
+      if (model) headers["Anthropic-Beta"] = mergeAnthropicBeta(selectAnthropicBeta(model, body), clientBeta);
+      applyClientClaudeHeaders(headers, credentials.rawHeaders || {});
+    } else {
+      applyClaudeRequestHeaders(headers, this.provider, model, body, credentials);
     }
-    if (this.provider === "claude" && credentials?.claudeNative) applyClientClaudeHeaders(headers, credentials.rawHeaders || {});
 
     // Claude OAuth: align x-claude-code-session-id with metadata.user_id.session_id if missing
     if (this.provider === "claude" && !headers["x-claude-code-session-id"]) {
@@ -269,8 +329,8 @@ export class DefaultExecutor extends BaseExecutor {
 
     // Strip first-party Claude Code identity headers for non-Anthropic anthropic-compatible upstreams
     if (this.provider?.startsWith?.("anthropic-compatible-")) {
-      const baseUrl = credentials?.providerSpecificData?.baseUrl || "";
-      const isOfficialAnthropic = baseUrl === "" || baseUrl.includes("api.anthropic.com");
+      const baseUrl = credentials?.runtimeTransport?.baseUrl || credentials?.providerSpecificData?.baseUrl || "";
+      const isOfficialAnthropic = isOfficialAnthropicBase(baseUrl);
       if (!isOfficialAnthropic) {
         // Some third-party Anthropic-compatible gateways require Bearer auth in
         // addition to x-api-key. Send both (x-api-key already set above) so
@@ -300,7 +360,9 @@ export class DefaultExecutor extends BaseExecutor {
       }
     }
 
-    if (stream) headers["Accept"] = "text/event-stream";
+    // Claude Code sends application/json even for streaming; Anthropic picks SSE
+    // from the body. Keep any provider-specific Accept set above.
+    if (stream && !headers["Accept"]) headers["Accept"] = "text/event-stream";
     return headers;
   }
 
@@ -327,7 +389,10 @@ export class DefaultExecutor extends BaseExecutor {
       clinepass: () => this.refreshCline(credentials.refreshToken, proxyOptions),
       kimi: () => this.refreshKimi(credentials, proxyOptions),
       "kimi-coding": () => this.refreshKimi(credentials, proxyOptions),
-      kilocode: () => this.refreshKilocode(credentials.refreshToken, proxyOptions)
+      kilocode: () => this.refreshKilocode(credentials.refreshToken, proxyOptions),
+      // Console device grant is JSON, declared by oauth.refresh.encoding
+      "opencode-go": () => this.refreshFromGrant(credentials, proxyOptions),
+      "opencode-zen": () => this.refreshFromGrant(credentials, proxyOptions)
     };
 
     const refresher = refreshers[this.provider];

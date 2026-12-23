@@ -217,12 +217,14 @@ export function getModelUpstreamId(aliasOrId, modelId, clientBody = null, effort
 
   // Look for tiered variant first if a tier was requested (e.g. gemini-3.8-flash-high)
   const tierHit = tier ? findTierEntry(models, baseId, tier, aliasOrId) : null;
-  const effectiveTier = tierHit?.tier || (TIER_FALLBACKS[tier]?.at(-1) ?? tier);
   const found = tierHit?.entry || findModel(models, baseId, aliasOrId);
   const resolvedId = found?.upstreamModelId || found?.id;
   if (resolvedId) {
     const presetMatch = resolvedId.match(/\([^()]+\)\s*$/);
     const presetSuffix = presetMatch?.[0] || "";
+    const presetTier = presetSuffix ? presetSuffix.slice(1, -1).trim().toLowerCase() : "";
+    const fallbacks = TIER_FALLBACKS[tier];
+    const effectiveTier = tierHit?.tier || (presetTier && fallbacks?.includes(presetTier) ? presetTier : (fallbacks?.at(-1) ?? tier));
     const resolvedBase = presetSuffix ? resolvedId.slice(0, presetMatch.index).trim() : resolvedId;
     const resolvedSuffix = fixedLevel
       ? `(${fixedLevel})`
