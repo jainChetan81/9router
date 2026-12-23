@@ -5,6 +5,7 @@ import { GET as stats } from "@/app/api/usage/stats/route";
 
 vi.mock("@/lib/usageDb", () => import("@/lib/db/repos/usageRepo.js"));
 vi.mock("@/lib/db/driver.js", () => ({
+  onBeforeDbClose: () => {},
   getAdapter: () => ({ all: (sql, params = []) => db.prepare(sql).all(...params) }),
 }));
 vi.mock("@/lib/db/repos/apiKeysRepo.js", () => ({

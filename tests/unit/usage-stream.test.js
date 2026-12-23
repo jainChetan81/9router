@@ -21,8 +21,12 @@ function openStream() {
 }
 
 async function readEvent(reader) {
-  const { value, done } = await reader.read();
-  return { text: value ? new TextDecoder().decode(value) : "", done };
+  // Skip the live "activity" frames; these tests cover the usage snapshots.
+  for (;;) {
+    const { value, done } = await reader.read();
+    const text = value ? new TextDecoder().decode(value) : "";
+    if (done || !text.startsWith("event: activity")) return { text, done };
+  }
 }
 
 beforeAll(async () => {

@@ -261,7 +261,7 @@ function canonicalModel(model = "") {
 }
 
 function isHeavyAgentModel(model = "") {
-  return /^claude-(opus|sonnet)/.test(canonicalModel(model));
+  return /^claude-(opus|sonnet|fable)/.test(canonicalModel(model));
 }
 
 function shouldDropRedactThinking(body) {

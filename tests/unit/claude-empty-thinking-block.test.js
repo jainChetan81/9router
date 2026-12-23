@@ -34,7 +34,7 @@ describe("normalizeClaudePassthrough — blank thinking blocks", () => {
     const block = { type: "thinking", thinking: "", signature: FABLE_SIGNATURE };
     const out = normalizeClaudePassthrough({
       messages: [{ role: "user", content: "hi" }, assistant([block])],
-    });
+    }, "claude-fable-5", "claude");
 
     expect(out.messages[1].content).toEqual([block]);
   });
