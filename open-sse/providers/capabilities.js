@@ -1185,11 +1185,14 @@ function isCommandCodeTextOnly(model) {
 // on every call, so the catalog, custom-model and CodeBuddy sources stay live.
 // Bounded because model ids arrive from chat requests and the key space is open.
 const PATTERN_MEMO_LIMIT = 4096;
+// Longer keys are not real model ids; do not let a request pin them in memory.
+const PATTERN_MEMO_KEY_MAX = 256;
 const patternMemo = new Map();
 
 function matchPatternCaps(normalizedModel, model, patternModel) {
   const key = `${normalizedModel}\u0000${model}`;
-  if (patternMemo.has(key)) return patternMemo.get(key);
+  const cacheable = key.length <= PATTERN_MEMO_KEY_MAX;
+  if (cacheable && patternMemo.has(key)) return patternMemo.get(key);
   let found = null;
   for (const { pattern, caps } of PATTERN_CAPABILITIES) {
     if (
@@ -1201,6 +1204,7 @@ function matchPatternCaps(normalizedModel, model, patternModel) {
       break;
     }
   }
+  if (!cacheable) return found;
   if (patternMemo.size >= PATTERN_MEMO_LIMIT) patternMemo.clear();
   patternMemo.set(key, found);
   return found;

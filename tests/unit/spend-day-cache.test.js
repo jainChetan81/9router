@@ -120,7 +120,8 @@ describe("closed-day slice cache (WP3)", () => {
 
     // New row has a higher id but an earlier timestamp.
     await sqliteDb.saveRequestUsage({ timestamp: EARLY, provider: "claude", model: "claude-x", apiKey: "k1", tokens: TOK, status: "ok", meta: { ua: "T3 Code/1.0" } });
-    const cached = aggregateSpend(wrapped, { params: params(), now: NOW + 1000, skipCache: true });
+    // No skipCache: this read must take the incremental id-range path.
+    const cached = aggregateSpend(wrapped, { params: params(), now: NOW + 1000 });
     expect(cached.loggedSince).toBe(Date.parse(EARLY));
     // Same answer as a cold adapter that scans the whole table.
     const coldWrap = { get: (sql, p = []) => a.get(sql, p), all: (sql, p = []) => a.all(sql, p) };

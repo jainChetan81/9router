@@ -55,4 +55,10 @@ describe("getCapabilitiesForModel pattern memo", () => {
       reasoning: false,
     });
   });
+  it("still matches a model id too long to memoize", () => {
+    const long = `claude-opus-4.7-${"x".repeat(600)}`;
+    const first = getCapabilitiesForModel("unknown-provider", long);
+    expect(first).toMatchObject({ vision: true });
+    expect(getCapabilitiesForModel("unknown-provider", long)).toEqual(first);
+  });
 });
