@@ -249,6 +249,12 @@ export async function handleChatCore({ body, modelInfo, credentials, accountChan
     stream = false;
   }
 
+  // An OpenAI client that omits `stream` gets SSE by default. Tell the provider the same:
+  // its own default is JSON, which the gateway then ended with "data: [DONE]".
+  if (stream && body.stream === undefined && sourceFormat === FORMATS.OPENAI) {
+    body = { ...body, stream: true };
+  }
+
   const reqLogger = await createRequestLogger(sourceFormat, targetFormat, model);
   if (clientRawRequest) reqLogger.logClientRawRequest(clientRawRequest.endpoint, clientRawRequest.body, clientRawRequest.headers);
   reqLogger.logRawRequest(body);
