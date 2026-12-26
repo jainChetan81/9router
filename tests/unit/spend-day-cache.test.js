@@ -108,4 +108,53 @@ describe("closed-day slice cache (WP3)", () => {
     const synced = aggregateSpend(wrapped, { params: params(), now: NOW + 1000, skipCache: true });
     expect(synced.totals.list).toBeCloseTo(before.totals.list + 5, 6);
   }, 60_000);
+
+  it("finds an earlier logged row added after the cached maximum id", async () => {
+    const a = await driver.getAdapter();
+    const wrapped = { get: (sql, p = []) => a.get(sql, p), all: (sql, p = []) => a.all(sql, p) };
+    const params = () => new URLSearchParams({ preset: "60D" });
+    const LATE = "2026-11-05T10:00:00.000Z", EARLY = "2026-10-25T10:00:00.000Z";
+    await sqliteDb.saveRequestUsage({ timestamp: LATE, provider: "claude", model: "claude-x", apiKey: "k1", tokens: TOK, status: "ok", meta: { ua: "T3 Code/1.0" } });
+    const first = aggregateSpend(wrapped, { params: params(), now: NOW });
+    expect(first.loggedSince).toBe(Date.parse(LATE));
+
+    // New row has a higher id but an earlier timestamp.
+    await sqliteDb.saveRequestUsage({ timestamp: EARLY, provider: "claude", model: "claude-x", apiKey: "k1", tokens: TOK, status: "ok", meta: { ua: "T3 Code/1.0" } });
+    const cached = aggregateSpend(wrapped, { params: params(), now: NOW + 1000, skipCache: true });
+    expect(cached.loggedSince).toBe(Date.parse(EARLY));
+    // Same answer as a cold adapter that scans the whole table.
+    const coldWrap = { get: (sql, p = []) => a.get(sql, p), all: (sql, p = []) => a.all(sql, p) };
+    const cold = aggregateSpend(coldWrap, { params: params(), now: NOW + 1000, skipCache: true });
+    expect(cold.loggedSince).toBe(cached.loggedSince);
+    expect(cold.loggedSinceLabel).toBe(cached.loggedSinceLabel);
+  }, 60_000);
+
+  it("keeps day slices across a fee invalidation and recomputes them on sync", async () => {
+    const a = await driver.getAdapter();
+    const counts = { group: 0 };
+    const wrap = {
+      get: (sql, p = []) => a.get(sql, p),
+      all: (sql, p = []) => {
+        if (sql.includes("GROUP BY 1, 2, 3, 4, 5, 6, 7, 8")) counts.group++;
+        return a.all(sql, p);
+      },
+    };
+    const params = () => new URLSearchParams({ preset: "7D" });
+    aggregateSpend(wrap, { params: params(), now: NOW, fees: { claude: 1 } });
+    const cold = counts.group;
+    expect(cold).toBeGreaterThan(0);
+
+    const { invalidateSpendCache } = await import("@/lib/spend/aggregate.js");
+    invalidateSpendCache(a);
+    counts.group = 0;
+    const afterPatch = aggregateSpend(wrap, { params: params(), now: NOW + 1000, fees: { claude: 2 } });
+    expect(counts.group).toBe(0); // slices reused; only the merge reruns
+    expect(afterPatch.fees).toEqual({ claude: 2 });
+    expect(afterPatch.totals).toEqual(aggregateSpend(wrap, { params: params(), now: NOW + 1500, fees: { claude: 1 }, skipCache: true }).totals);
+
+    // A sync read recomputes today's slice only.
+    counts.group = 0;
+    aggregateSpend(wrap, { params: params(), now: NOW + 2000, fees: { claude: 2 }, skipCache: true });
+    expect(counts.group).toBe(1);
+  }, 60_000);
 });
