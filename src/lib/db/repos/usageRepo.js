@@ -880,7 +880,10 @@ export async function getUsageStats(period = "all", keyId = null, view = null) {
   const cached = cacheMap.get(cacheKey);
   // Daily summaries cache only the day blobs. The history overlay changes when
   // rows cross its rolling cutoff, so it runs on every daily call.
+  // sql.js reopens the database on export, which resets total_changes():
+  // the state token is not a revision there, so that driver never reuses.
   const cachedValid = !!(cached
+    && db.driver !== "sql.js"
     && cached.usageState === usageState
     && cached.metaKey === metaKey
     && cached.windowStart === windowStart
