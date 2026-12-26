@@ -166,4 +166,19 @@ describe("getUsageStats cache", () => {
     const afterKey = await usageRepo.getUsageStats("today");
     expect(afterKey.byApiKey["sk-alpha-000001|gpt-5.2|openai"].keyName).toBe("Key A Renamed");
   });
+  it("keeps a view's cached result apart from the full result", async () => {
+    for (const period of ["today", "7d"]) {
+      const full = await usageRepo.getUsageStats(period);
+      const model = await usageRepo.getUsageStats(period, null, "model");
+      expect(model.byAccount).toBeUndefined();
+      expect(model.byModel).toEqual(full.byModel);
+      // A cached view result must not leak into a later full or other-view read.
+      const fullAgain = await usageRepo.getUsageStats(period);
+      expect(fullAgain).toEqual(full);
+      const account = await usageRepo.getUsageStats(period, null, "account");
+      expect(account.byAccount).toEqual(full.byAccount);
+      expect(account.byApiKey).toBeUndefined();
+      expect(await usageRepo.getUsageStats(period, null, "model")).toEqual(model);
+    }
+  });
 });
