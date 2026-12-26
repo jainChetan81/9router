@@ -1011,6 +1011,8 @@ export async function getUsageStats(period = "all", keyId = null, view = null) {
         byEndpoint: cloneBucketMap(stats.byEndpoint),
       },
     });
+    // A failed usageDaily reconcile must be retried on the next poll.
+    if (global._usageDailyReconcileFailed) cacheMap.delete(cacheKey);
   }
 
   if (useDailySummary) {
