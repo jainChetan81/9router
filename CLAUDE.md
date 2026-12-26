@@ -24,6 +24,8 @@ npm run build && PORT=20128 HOSTNAME=0.0.0.0 npm run start           # productio
 - Bun variants: `npm run dev:bun` / `build:bun` / `start:bun`.
 - Default runtime port is **20128** (dashboard at `/dashboard`, API at `/v1`).
 - Lint: `npx eslint .` (config `eslint.config.mjs`, extends `eslint-config-next`).
+- Lint during work: only the files you changed (2 s to 3 s; the full run takes about 100 s). ESLint checks each file alone, so the result for those files is the same:
+  `npx eslint $(git diff --name-only --diff-filter=AM master -- '*.js' '*.mjs' '*.jsx')`
 
 CLI package (`cli/`):
 ```bash
@@ -45,6 +47,11 @@ npx vitest run unit/capabilities.test.js   # single file (path relative to tests
 > - `unit/embeddings.cloud.test.js` imports `cloud/src/handlers/embeddings.js` — the `cloud/` worker dir is **not in this repo**, so it always fails here.
 > - `unit/xai-oauth-service.test.js` times out (5s) when the xAI endpoint-discovery fetch isn't reachable/mocked.
 > - `real/*.real.test.js` make live provider calls — need credentials, skip otherwise.
+- In a git worktree, do not install again. Link the dependencies of the main checkout (0.03 s, an install takes 20 s to 50 s):
+  ```bash
+  ln -s <main-checkout>/node_modules node_modules
+  ln -s <main-checkout>/tests/node_modules tests/node_modules   # copy it instead when the checkout is read-only
+  ```
 - `*.real.test.js` under `tests/translator/real/` make live provider calls — skip unless credentials are set.
 - Regression baselines: `tests/__baseline__/verify-*.mjs` compare against committed snapshots (providers, aliases, OAuth URLs). Run these after touching provider registry / alias logic.
 
