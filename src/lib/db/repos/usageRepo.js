@@ -732,8 +732,15 @@ export async function getKeyUsage(period = "7d", keyId = null) {
   );
 }
 
-export async function getUsageStats(period = "all", keyId = null) {
+// Usage page views: each table view needs one large map. Other large maps are not built.
+const LARGE_MAP_BY_VIEW = { model: null, account: "byAccount", apiKey: "byApiKey", endpoint: "byEndpoint" };
+const LARGE_MAPS = ["byAccount", "byApiKey", "byEndpoint"];
+
+export async function getUsageStats(period = "all", keyId = null, view = null) {
   const db = await getAdapter();
+  // view null (or unknown) keeps every map.
+  const viewMap = Object.hasOwn(LARGE_MAP_BY_VIEW, view) ? LARGE_MAP_BY_VIEW[view] : undefined;
+  const wants = (name) => viewMap === undefined || viewMap === name;
 
   const [{ getProviderConnections }, { getApiKeys }, { getProviderNodes }] = await Promise.all([
     import("./connectionsRepo.js"),
@@ -863,7 +870,7 @@ export async function getUsageStats(period = "all", keyId = null) {
         if (dateKey > (stats.byModel[statsKey].lastUsed || "")) stats.byModel[statsKey].lastUsed = dateKey;
       }
 
-      for (const [connId, a] of Object.entries(day.byAccount || {})) {
+      for (const [connId, a] of Object.entries(wants("byAccount") ? day.byAccount || {} : {})) {
         const accountName = connectionMap[connId] || `Account ${connId.slice(0, 8)}...`;
         const rawModel = a.rawModel || "";
         const provider = a.provider || "";
@@ -880,7 +887,7 @@ export async function getUsageStats(period = "all", keyId = null) {
         if (dateKey > (stats.byAccount[accountKey].lastUsed || "")) stats.byAccount[accountKey].lastUsed = dateKey;
       }
 
-      for (const [akKey, ak] of Object.entries(day.byApiKey || {})) {
+      for (const [akKey, ak] of Object.entries(wants("byApiKey") ? day.byApiKey || {} : {})) {
         const rawModel = ak.rawModel || "";
         const provider = ak.provider || "";
         const providerDisplayName = providerNodeNameMap[provider] || provider;
@@ -900,7 +907,7 @@ export async function getUsageStats(period = "all", keyId = null) {
         if (dateKey > (stats.byApiKey[akKey].lastUsed || "")) stats.byApiKey[akKey].lastUsed = dateKey;
       }
 
-      for (const [epKey, ep] of Object.entries(day.byEndpoint || {})) {
+      for (const [epKey, ep] of Object.entries(wants("byEndpoint") ? day.byEndpoint || {} : {})) {
         const endpoint = ep.endpoint || epKey.split("|")[0] || "Unknown";
         const rawModel = ep.rawModel || "";
         const provider = ep.provider || "";
@@ -988,7 +995,7 @@ export async function getUsageStats(period = "all", keyId = null) {
       stats.byModel[modelKey].cost += entryCost;
       if (new Date(r.timestamp) > new Date(stats.byModel[modelKey].lastUsed)) stats.byModel[modelKey].lastUsed = r.timestamp;
 
-      if (r.connectionId) {
+      if (wants("byAccount") && r.connectionId) {
         const accountName = connectionMap[r.connectionId] || `Account ${r.connectionId.slice(0, 8)}...`;
         const accountKey = `${r.model} (${r.provider} - ${accountName})`;
         if (!stats.byAccount[accountKey]) {
@@ -1002,28 +1009,31 @@ export async function getUsageStats(period = "all", keyId = null) {
         if (new Date(r.timestamp) > new Date(stats.byAccount[accountKey].lastUsed)) stats.byAccount[accountKey].lastUsed = r.timestamp;
       }
 
-      if (r.apiKey && typeof r.apiKey === "string") {
-        const apiKeyVal = r.apiKey.trim();
-        const keyInfo = apiKeyMap[apiKeyVal];
-        const apiKeyMasked = maskApiKey(apiKeyVal);
-        const keyName = keyInfo?.name || apiKeyMasked || r.apiKey.slice(0, 8) + "...";
-        // Filtered reports use the public ID. Preserve legacy buckets otherwise.
-        const akKey = `${selected?.id ?? r.apiKey}|${r.model}|${r.provider || "unknown"}`;
-        if (!stats.byApiKey[akKey]) {
-          stats.byApiKey[akKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, provider: providerDisplayName, apiKeyMasked, keyName, apiKeyKey: apiKeyMasked, lastUsed: r.timestamp };
+      if (wants("byApiKey")) {
+        if (r.apiKey && typeof r.apiKey === "string") {
+          const apiKeyVal = r.apiKey.trim();
+          const keyInfo = apiKeyMap[apiKeyVal];
+          const apiKeyMasked = maskApiKey(apiKeyVal);
+          const keyName = keyInfo?.name || apiKeyMasked || r.apiKey.slice(0, 8) + "...";
+          // Filtered reports use the public ID. Preserve legacy buckets otherwise.
+          const akKey = `${selected?.id ?? r.apiKey}|${r.model}|${r.provider || "unknown"}`;
+          if (!stats.byApiKey[akKey]) {
+            stats.byApiKey[akKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, provider: providerDisplayName, apiKeyMasked, keyName, apiKeyKey: apiKeyMasked, lastUsed: r.timestamp };
+          }
+          const ake = stats.byApiKey[akKey];
+          ake.requests++; ake.promptTokens += promptTokens; ake.completionTokens += completionTokens; ake.cachedTokens += cachedTokens; ake.cost += entryCost;
+          if (new Date(r.timestamp) > new Date(ake.lastUsed)) ake.lastUsed = r.timestamp;
+        } else {
+          if (!stats.byApiKey["local-no-key"]) {
+            stats.byApiKey["local-no-key"] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, provider: providerDisplayName, apiKeyMasked: null, keyName: "Local (No API Key)", apiKeyKey: "local-no-key", lastUsed: r.timestamp };
+          }
+          const ake = stats.byApiKey["local-no-key"];
+          ake.requests++; ake.promptTokens += promptTokens; ake.completionTokens += completionTokens; ake.cachedTokens += cachedTokens; ake.cost += entryCost;
+          if (new Date(r.timestamp) > new Date(ake.lastUsed)) ake.lastUsed = r.timestamp;
         }
-        const ake = stats.byApiKey[akKey];
-        ake.requests++; ake.promptTokens += promptTokens; ake.completionTokens += completionTokens; ake.cachedTokens += cachedTokens; ake.cost += entryCost;
-        if (new Date(r.timestamp) > new Date(ake.lastUsed)) ake.lastUsed = r.timestamp;
-      } else {
-        if (!stats.byApiKey["local-no-key"]) {
-          stats.byApiKey["local-no-key"] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, provider: providerDisplayName, apiKeyMasked: null, keyName: "Local (No API Key)", apiKeyKey: "local-no-key", lastUsed: r.timestamp };
-        }
-        const ake = stats.byApiKey["local-no-key"];
-        ake.requests++; ake.promptTokens += promptTokens; ake.completionTokens += completionTokens; ake.cachedTokens += cachedTokens; ake.cost += entryCost;
-        if (new Date(r.timestamp) > new Date(ake.lastUsed)) ake.lastUsed = r.timestamp;
       }
 
+      if (!wants("byEndpoint")) continue;
       const endpoint = r.endpoint || "Unknown";
       const epKey = `${endpoint}|${r.model}|${r.provider || "unknown"}`;
       if (!stats.byEndpoint[epKey]) {
@@ -1036,6 +1046,7 @@ export async function getUsageStats(period = "all", keyId = null) {
   }
 
   stats.totalRequests = Object.values(stats.byProvider).reduce((sum, p) => sum + (p.requests || 0), 0);
+  for (const name of LARGE_MAPS) if (!wants(name)) delete stats[name];
   return stats;
 }
 
