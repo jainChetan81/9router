@@ -117,7 +117,7 @@ export async function PATCH(request) {
     await updateSettings({ spendFees: fees });
     const db = await getAdapter();
     invalidateSpendCache(db);
-    whatIfCache = null;
+    // whatIfTargets are provider/model prices, not fees: keep them cached.
     return NextResponse.json({ fees });
   } catch (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
