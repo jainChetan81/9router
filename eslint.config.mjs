@@ -10,6 +10,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Build output of the CLI package (`cli/scripts/build-cli.js`).
+    ".next-cli-build/**",
+    "cli/app/**",
+    "cli/.build-home/**",
   ]),
 ]);
 
