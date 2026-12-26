@@ -38,7 +38,9 @@ let whatIfCache = null;
 async function resolveWhatIfTargets(db) {
   if (whatIfCache && Date.now() - whatIfCache.at < WHATIF_TTL) return whatIfCache.value;
   try {
-    const rows = db.all(`SELECT DISTINCT provider, model FROM usageHistory
+    // NOT INDEXED: a sequential table scan beats walking the timestamp index
+    // and fetching older pages for half a million rows.
+    const rows = db.all(`SELECT DISTINCT provider, model FROM usageHistory NOT INDEXED
       WHERE timestamp >= ? AND provider IS NOT NULL AND model IS NOT NULL AND model != 'invalid' LIMIT 500`,
       [new Date(Date.now() - 60 * 86400000).toISOString()]);
     const out = [];
@@ -117,7 +119,7 @@ export async function PATCH(request) {
     await updateSettings({ spendFees: fees });
     const db = await getAdapter();
     invalidateSpendCache(db);
-    whatIfCache = null;
+    // whatIfTargets are provider/model prices, not fees: keep them cached.
     return NextResponse.json({ fees });
   } catch (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });

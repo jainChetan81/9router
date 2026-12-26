@@ -29,17 +29,18 @@ let feesVersion = 0;
 function getState(db) {
   let st = adapterState.get(db);
   if (!st) {
-    st = { meta: null, cache: new Map(), days: new Map(), today: null, todayAt: 0 };
+    st = { meta: null, logged: null, cache: new Map(), days: new Map(), today: null, todayAt: 0 };
     adapterState.set(db, st);
   }
   return st;
 }
 
+// Fees only change the merge, not the day slices: keep days and today.
 export function invalidateSpendCache(db) {
   feesVersion++;
   if (db) {
     const st = adapterState.get(db);
-    if (st) { st.cache.clear(); st.days.clear(); st.today = null; }
+    if (st) st.cache.clear();
   }
 }
 
@@ -244,11 +245,25 @@ export function aggregateSpend(db, { params, now = Date.now(), fees = {}, skipCa
   } else {
     const first = db.get(`SELECT MIN(timestamp) AS t FROM usageHistory`);
     firstMs = first?.t ? Date.parse(first.t) : now;
-    if (!skipCache && st.meta && st.meta.maxId === maxId && st.meta.loggedSince !== undefined) {
-      loggedSince = st.meta.loggedSince;
+    // Rows are append-only with increasing ids, so only new rows (id above the
+    // last maxId) can add an earlier logged timestamp; the cached minimum
+    // still holds. A full check scans the table sequentially (NOT INDEXED):
+    // the timestamp index walk fetches meta from random pages.
+    const prev = st.logged;
+    if (prev && prev.maxId === maxId) {
+      loggedSince = prev.value;
     } else {
-      const logged = db.get(`SELECT MIN(timestamp) AS t FROM usageHistory WHERE meta LIKE '%"ua"%'`);
-      loggedSince = logged?.t ? Date.parse(logged.t) : null;
+      let found;
+      if (prev && prev.maxId != null && maxId != null && maxId > prev.maxId) {
+        const tail = db.get(`SELECT MIN(timestamp) AS t FROM usageHistory WHERE id > ? AND id <= ? AND meta LIKE '%"ua"%'`, [prev.maxId, maxId]);
+        const tailMs = tail?.t ? Date.parse(tail.t) : null;
+        found = prev.value == null ? tailMs : tailMs == null ? prev.value : Math.min(prev.value, tailMs);
+      } else {
+        const logged = db.get(`SELECT MIN(timestamp) AS t FROM usageHistory NOT INDEXED WHERE meta LIKE '%"ua"%'`);
+        found = logged?.t ? Date.parse(logged.t) : null;
+      }
+      loggedSince = found;
+      st.logged = { maxId, value: found };
     }
     st.meta = { maxId, firstMs, loggedSince, ts: now };
   }
