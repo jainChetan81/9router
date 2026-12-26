@@ -184,9 +184,19 @@ describe("PII guard full-body coverage", () => {
     vi.resetModules();
     ({ observeRequest } = await import("../../src/lib/piiGuard/observe.js"));
     const first = body(value);
+    // Capture the 5 s seen-hash flush and run it now, so the test does not wait for it.
+    const realSetTimeout = globalThis.setTimeout;
+    let flushSeen;
+    const timerSpy = vi.spyOn(globalThis, "setTimeout").mockImplementation((fn, ms, ...args) => {
+      if (ms !== 5000) return realSetTimeout(fn, ms, ...args);
+      flushSeen = fn;
+      return realSetTimeout(() => {}, 0);
+    });
     expect(await observeRequest(first, meta, { mode: "block" })).toEqual({ blocked: ["own-test"], recordRouting: expect.any(Function) });
+    timerSpy.mockRestore();
     await lines(2);
-    await new Promise(resolve => setTimeout(resolve, 5100));
+    expect(flushSeen).toBeTypeOf("function");
+    await flushSeen();
     vi.resetModules();
     ({ observeRequest } = await import("../../src/lib/piiGuard/observe.js"));
     const retry = body(value);
