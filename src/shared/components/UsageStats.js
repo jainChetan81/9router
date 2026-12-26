@@ -338,6 +338,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
   const stats = periodStats;
   const [loading, setLoading] = useState(true);
   const [fetching, setFetching] = useState(false);
+  const [statsFailed, setStatsFailed] = useState(false);
   const [tableView, setTableView] = useState("model");
   const [viewMode, setViewMode] = useState("costs");
   const [providers, setProviders] = useState([]);
@@ -399,6 +400,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
         hasLoadedStats.current = true;
         setPeriodStats(data);
       }
+      setStatsFailed(!data);
       setLoading(false);
       setFetching(false);
     });
@@ -764,7 +766,12 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
             </button>
           </div>
         </div>
-        {loading || !stats[TABLE_MAP_KEY[tableView]] ? spinner : activeTableConfig && (
+        {!loading && !fetching && !stats[TABLE_MAP_KEY[tableView]] && statsFailed ? (
+          <div className="flex items-center justify-center gap-3 py-8 text-sm text-text-muted">
+            <span>Could not load this table.</span>
+            <button onClick={fetchStats} className="px-3 py-1 rounded-full font-medium text-primary hover:bg-surface-2">Retry</button>
+          </div>
+        ) : loading || !stats[TABLE_MAP_KEY[tableView]] ? spinner : activeTableConfig && (
           <UsageTable
             title=""
             columns={activeTableConfig.columns}
