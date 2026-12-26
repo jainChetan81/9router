@@ -69,8 +69,17 @@ describe("agents read worker pool", () => {
 
   it("times out a read, terminates its worker, and allows replacement", async () => {
     const queries = await import("@/lib/agents/queries.js");
-    const result = queries.getAnalytics(db, "timeout-from", "timeout-to");
-    await expect(result).rejects.toThrow("timed out");
+    // Fake only the timeout timers, so the test does not wait 5 real seconds.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const result = queries.getAnalytics(db, "timeout-from", "timeout-to");
+      const rejected = expect(result).rejects.toThrow("timed out");
+      await tick();
+      await vi.advanceTimersByTimeAsync(5000);
+      await rejected;
+    } finally {
+      vi.useRealTimers();
+    }
     expect(globalThis.__agentsReadWorkers.some((worker) => worker.terminated)).toBe(true);
     await tick();
     expect(globalThis.__agentsReadWorkers.length).toBeGreaterThanOrEqual(2);

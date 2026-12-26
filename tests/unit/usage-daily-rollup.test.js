@@ -62,8 +62,8 @@ describe("usageDaily rollup buffering", () => {
     expect(statsBefore.byProvider["openai"].completionTokens).toBe(20 + 21 + 22 + 23 + 24);
     expect(statsBefore.totalRequests).toBe(N);
 
-    // Wait past the ~2 s flush so the buffer hits the DB.
-    await new Promise((r) => setTimeout(r, 2300));
+    // Flush now instead of waiting ~2 s for the flush timer.
+    await usageRepo.flushUsageDaily();
     expect(usageRepo.globalFlushBuffer().size).toBe(0);
 
     const rowAfter = adapterSync()
@@ -102,8 +102,8 @@ describe("usageDaily rollup buffering", () => {
     expect(stats.byAccount[Object.keys(stats.byAccount)[0]].requests).toBe(1);
     expect(stats.byApiKey[Object.keys(stats.byApiKey)[0]].promptTokens).toBe(5);
 
-    // Wait for flush and confirm persisted totals match.
-    await new Promise((r) => setTimeout(r, 2300));
+    // Flush now and confirm persisted totals match.
+    await usageRepo.flushUsageDaily();
     expect(usageRepo.globalFlushBuffer().size).toBe(0);
     const row = adapterSync().get(`SELECT data FROM usageDaily WHERE dateKey = ?`, [TODAY_KEY]);
     const persisted = JSON.parse(row.data);
