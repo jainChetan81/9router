@@ -250,11 +250,11 @@ export function aggregateSpend(db, { params, now = Date.now(), fees = {}, skipCa
     // still holds. A full check scans the table sequentially (NOT INDEXED):
     // the timestamp index walk fetches meta from random pages.
     const prev = st.logged;
-    if (prev && prev.maxId === maxId) {
+    if (!skipCache && prev && prev.maxId === maxId) {
       loggedSince = prev.value;
     } else {
       let found;
-      if (prev && prev.maxId != null && maxId != null && maxId > prev.maxId) {
+      if (!skipCache && prev && prev.maxId != null && maxId != null && maxId > prev.maxId) {
         const tail = db.get(`SELECT MIN(timestamp) AS t FROM usageHistory WHERE id > ? AND id <= ? AND meta LIKE '%"ua"%'`, [prev.maxId, maxId]);
         const tailMs = tail?.t ? Date.parse(tail.t) : null;
         found = prev.value == null ? tailMs : tailMs == null ? prev.value : Math.min(prev.value, tailMs);
