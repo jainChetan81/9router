@@ -1,4 +1,5 @@
 import { statsEmitter, getSlimUsageStats, getActiveProviders } from "@/lib/db/repos/usageRepo.js";
+import { SSE_CACHE_CONTROL } from "open-sse/utils/sseConstants.js";
 
 export const dynamic = "force-dynamic";
 
@@ -159,7 +160,7 @@ export async function GET(request) {
   return new Response(stream, {
     headers: {
       "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache",
+      "Cache-Control": SSE_CACHE_CONTROL,
       "Connection": "keep-alive",
     },
   });

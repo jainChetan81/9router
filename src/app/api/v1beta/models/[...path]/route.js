@@ -8,6 +8,7 @@ import {
 import { getSettings } from "@/lib/localDb";
 import { PROVIDER_MODELS } from "@/shared/constants/models";
 import { GEMINI_NATIVE_TTS_FETCH_TIMEOUT_MS } from "open-sse/config/runtimeConfig.js";
+import { SSE_CACHE_CONTROL } from "open-sse/utils/sseConstants.js";
 import { initTranslators } from "open-sse/translator/index.js";
 import { getKeyAccessContext, enforceKeyAccessResolved } from "@/sse/services/keyAccess.js";
 
@@ -516,7 +517,7 @@ function transformOpenAISSEToGeminiSSE(upstreamResponse, model) {
     status: 200,
     headers: {
       "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache",
+      "Cache-Control": SSE_CACHE_CONTROL,
       "Access-Control-Allow-Origin": "*",
     },
   });
