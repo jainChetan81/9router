@@ -247,8 +247,7 @@ export function aggregateSpend(db, { params, now = Date.now(), fees = {}, skipCa
     firstMs = first?.t ? Date.parse(first.t) : now;
     // Rows are append-only with increasing ids, so only new rows (id above the
     // last maxId) can add an earlier logged timestamp; the cached minimum
-    // still holds. A full check scans the table sequentially (NOT INDEXED):
-    // the timestamp index walk fetches meta from random pages.
+    // still holds.
     const prev = st.logged;
     if (!skipCache && prev && prev.maxId === maxId) {
       loggedSince = prev.value;
@@ -259,7 +258,7 @@ export function aggregateSpend(db, { params, now = Date.now(), fees = {}, skipCa
         const tailMs = tail?.t ? Date.parse(tail.t) : null;
         found = prev.value == null ? tailMs : tailMs == null ? prev.value : Math.min(prev.value, tailMs);
       } else {
-        const logged = db.get(`SELECT MIN(timestamp) AS t FROM usageHistory NOT INDEXED WHERE meta LIKE '%"ua"%'`);
+        const logged = db.get(`SELECT MIN(timestamp) AS t FROM usageHistory WHERE meta LIKE '%"ua"%'`);
         found = logged?.t ? Date.parse(logged.t) : null;
       }
       loggedSince = found;

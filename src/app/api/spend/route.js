@@ -38,9 +38,7 @@ let whatIfCache = null;
 async function resolveWhatIfTargets(db) {
   if (whatIfCache && Date.now() - whatIfCache.at < WHATIF_TTL) return whatIfCache.value;
   try {
-    // NOT INDEXED: a sequential table scan beats walking the timestamp index
-    // and fetching older pages for half a million rows.
-    const rows = db.all(`SELECT DISTINCT provider, model FROM usageHistory NOT INDEXED
+    const rows = db.all(`SELECT DISTINCT provider, model FROM usageHistory
       WHERE timestamp >= ? AND provider IS NOT NULL AND model IS NOT NULL AND model != 'invalid' LIMIT 500`,
       [new Date(Date.now() - 60 * 86400000).toISOString()]);
     const out = [];
