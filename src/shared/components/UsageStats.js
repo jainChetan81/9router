@@ -312,6 +312,8 @@ const TABLE_OPTIONS = [
   { value: "apiKey", label: "Usage by API Key" },
   { value: "endpoint", label: "Usage by Endpoint" },
 ];
+// Stats map each table view reads. The stats route omits the maps of other views.
+const TABLE_MAP_KEY = { model: "byModel", account: "byAccount", apiKey: "byApiKey", endpoint: "byEndpoint" };
 
 const PERIODS = [
   { value: "today", label: "Today" },
@@ -391,7 +393,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
       setFetching(true);
     }
 
-    statsRequest.json(`/api/usage/stats?period=${period}`).then(({ current, data }) => {
+    statsRequest.json(`/api/usage/stats?period=${period}&view=${tableView}`).then(({ current, data }) => {
       if (!current) return; // a newer request owns the state and the spinners
       if (data) {
         hasLoadedStats.current = true;
@@ -400,7 +402,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
       setLoading(false);
       setFetching(false);
     });
-  }, [period, statsRequest]);
+  }, [period, tableView, statsRequest]);
 
   useEffect(() => {
     fetchStats();
@@ -762,7 +764,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
             </button>
           </div>
         </div>
-        {loading ? spinner : activeTableConfig && (
+        {loading || !stats[TABLE_MAP_KEY[tableView]] ? spinner : activeTableConfig && (
           <UsageTable
             title=""
             columns={activeTableConfig.columns}
