@@ -26,7 +26,7 @@ import {
 } from "open-sse/services/capacityAdapter.js";
 import { handleBypassRequest } from "open-sse/utils/bypassHandler.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
-import { detectFormatByEndpoint } from "open-sse/translator/formats.js";
+import { detectFormatByEndpoint, FORMATS } from "open-sse/translator/formats.js";
 import { resolveSessionIdentity } from "open-sse/utils/sessionManager.js";
 import * as log from "../utils/logger.js";
 import { updateProviderCredentials, checkAndRefreshToken } from "../services/tokenRefresh.js";
@@ -264,6 +264,12 @@ export async function handleChat(request, clientRawRequest = null) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     const response = errorResponse(HTTP_STATUS.BAD_REQUEST, "Invalid request body");
     return recordFailure({ response, clientRawRequest, usageContext, errorKind: "bad_request" });
+  }
+  // The Anthropic API answers with JSON when `stream` is missing. State it once here:
+  // later code reads a missing value both ways, and the upstream returned JSON that
+  // the gateway then ended as SSE. chatCore holds the default of the other endpoints.
+  if (body.stream === undefined && request.url && detectFormatByEndpoint(new URL(request.url).pathname, body) === FORMATS.CLAUDE) {
+    body.stream = false;
   }
   // Resolved before the scan so PII Guard can link stored prompts to the conversation.
   const session = resolveSessionIdentity({ headers: clientRawRequest?.headers, body });

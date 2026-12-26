@@ -189,4 +189,17 @@ describe("MiniMax-M3 multi-transport routing", () => {
     expect(requestBody).not.toHaveProperty("system");
     expect(executeMock.mock.calls[0][0].credentials.runtimeTransport.format).toBe("openai");
   });
+
+  it("sends stream: true upstream when an OpenAI client omits stream and gets SSE", async () => {
+    executeMock.mockRejectedValue(new Error("stop after the upstream call"));
+    const options = makeOptions({ model: "minimax-cn/MiniMax-M3", messages: [{ role: "user", content: "hi" }] });
+    options.clientRawRequest.headers = {};
+
+    const { handleChatCore } = await import("../../open-sse/handlers/chatCore.js");
+    await handleChatCore(options);
+
+    expect(executeMock.mock.calls[0][0].stream).toBe(true);
+    expect(executeMock.mock.calls[0][0].body.stream).toBe(true);
+    expect(options.body).not.toHaveProperty("stream");
+  });
 });
