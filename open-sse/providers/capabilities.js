@@ -1180,6 +1180,32 @@ function isCommandCodeTextOnly(model) {
   }
   return false;
 }
+// The pattern scan depends only on the model strings and the static
+// PATTERN_CAPABILITIES table, so its answer is memoized here. refine() still runs
+// on every call, so the catalog, custom-model and CodeBuddy sources stay live.
+// Bounded because model ids arrive from chat requests and the key space is open.
+const PATTERN_MEMO_LIMIT = 4096;
+const patternMemo = new Map();
+
+function matchPatternCaps(normalizedModel, model, patternModel) {
+  const key = `${normalizedModel}\u0000${model}`;
+  if (patternMemo.has(key)) return patternMemo.get(key);
+  let found = null;
+  for (const { pattern, caps } of PATTERN_CAPABILITIES) {
+    if (
+      matchPattern(pattern, normalizedModel) ||
+      matchPattern(pattern, model) ||
+      (patternModel !== normalizedModel && matchPattern(pattern, patternModel))
+    ) {
+      found = caps;
+      break;
+    }
+  }
+  if (patternMemo.size >= PATTERN_MEMO_LIMIT) patternMemo.clear();
+  patternMemo.set(key, found);
+  return found;
+}
+
 export function getCapabilitiesForModel(provider, model, catalogProvider = provider) {
   if (!model) return { ...DEFAULT_CAPABILITIES };
 
@@ -1259,15 +1285,8 @@ export function getCapabilitiesForModel(provider, model, catalogProvider = provi
 
   // 3. Pattern match (first match wins), refined by catalog + name heuristic
   const patternModel = normalizedModel.replace(/[\s_]+/g, "-");
-  for (const { pattern, caps } of PATTERN_CAPABILITIES) {
-    if (
-      matchPattern(pattern, normalizedModel) ||
-      matchPattern(pattern, model) ||
-      (patternModel !== normalizedModel && matchPattern(pattern, patternModel))
-    ) {
-      return refine(caps, catalogProvider, model, provider);
-    }
-  }
+  const patternCaps = matchPatternCaps(normalizedModel, model, patternModel);
+  if (patternCaps) return refine(patternCaps, catalogProvider, model, provider);
 
   // 4. Floor
   return refine(null, catalogProvider, model, provider);
