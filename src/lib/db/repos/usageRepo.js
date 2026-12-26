@@ -736,6 +736,15 @@ export async function getKeyUsage(period = "7d", keyId = null) {
 const LARGE_MAP_BY_VIEW = { model: null, account: "byAccount", apiKey: "byApiKey", endpoint: "byEndpoint" };
 const LARGE_MAPS = ["byAccount", "byApiKey", "byEndpoint"];
 
+// new Date().toISOString() stamps sort as strings; other formats fall back to
+// Date parsing so the newer timestamp is always picked.
+function isLaterTimestamp(ts, other) {
+  if (ts && other && ts.length === 24 && other.length === 24 && ts.charCodeAt(23) === 90 && other.charCodeAt(23) === 90) {
+    return ts > other;
+  }
+  return new Date(ts) > new Date(other);
+}
+
 export async function getUsageStats(period = "all", keyId = null, view = null) {
   const db = await getAdapter();
   // view null (or unknown) keeps every map.
@@ -754,8 +763,9 @@ export async function getUsageStats(period = "all", keyId = null, view = null) {
   for (const c of allConnections) connectionMap[c.id] = c.name || c.email || c.id;
 
   const providerNodeNameMap = {};
+  let nodes = [];
   try {
-    const nodes = await getProviderNodes();
+    nodes = await getProviderNodes();
     for (const n of nodes) if (n.id && n.name) providerNodeNameMap[n.id] = n.name;
   } catch {}
 
@@ -831,10 +841,71 @@ export async function getUsageStats(period = "all", keyId = null, view = null) {
   }
 
   const useDailySummary = !selected && period !== "24h" && period !== "today";
+  const periodDays = { "7d": 7, "30d": 30, "60d": 60 };
+  const maxDays = useDailySummary ? (periodDays[period] || null) : null;
+  const nowMs = Date.now();
+  const overlayCutoffMs = Math.max(maxDays ? nowMs - maxDays * 86400000 : 0, nowMs - 2 * 86400000);
+  const rawStart = useDailySummary ? null : usageStart(period);
+  // Fixed windows move only at IST midnight (or never); rolling windows are
+  // checked against the oldest row they included.
+  const windowStart = period === "24h" || period === "all" ? "" : (useDailySummary ? usageStart(period) : rawStart);
+  const cutoffIso = useDailySummary
+    ? new Date(overlayCutoffMs).toISOString()
+    : (period === "24h" ? rawStart : null);
+  let metaKey = "";
+  for (const c of allConnections) metaKey += `${c.id}\x01${c.name || c.email || c.id}\x02`;
+  for (const k of allApiKeys) metaKey += `${k.id}\x01${k.key}\x01${k.name || ""}\x02`;
+  for (const n of nodes) metaKey += `${n.id}\x01${n.name || ""}\x02`;
+  // Reuse the aggregated maps while no usage row and no name changed and the
+  // period window still holds the same rows. Keyed per DB adapter.
+  if (!global._usageStatsCache) global._usageStatsCache = new WeakMap();
+  let cacheMap = global._usageStatsCache.get(db);
+  if (!cacheMap) {
+    cacheMap = new Map();
+    global._usageStatsCache.set(db, cacheMap);
+  }
+  const readUsageState = () => {
+    const row = db.all(`SELECT (SELECT MAX(id) FROM usageHistory) AS maxId, total_changes() AS changes`)[0];
+    return `${row?.maxId ?? ""}:${row?.changes ?? ""}`;
+  };
+  const cloneBucketMap = (map) => {
+    const out = {};
+    for (const k in map) out[k] = { ...map[k] };
+    return out;
+  };
+  // A view skips the large maps of other views, so each view has its own entry.
+  const viewKey = viewMap === undefined ? "" : view;
+  const cacheKey = useDailySummary ? `daily|${period}|${viewKey}` : `${period}|${keyId ?? ""}|${viewKey}`;
+  const usageState = readUsageState();
+  const cached = cacheMap.get(cacheKey);
+  // Daily summaries cache only the day blobs. The history overlay changes when
+  // rows cross its rolling cutoff, so it runs on every daily call.
+  // sql.js reopens the database on export, which resets total_changes():
+  // the state token is not a revision there, so that driver never reuses.
+  const cachedValid = !!(cached
+    && db.driver !== "sql.js"
+    && cached.usageState === usageState
+    && cached.metaKey === metaKey
+    && cached.windowStart === windowStart
+    && (useDailySummary || cached.oldestTs == null || cutoffIso == null || !isLaterTimestamp(cutoffIso, cached.oldestTs)));
+  if (cachedValid) {
+    const core = cached.core;
+    stats.totalRequests = core.totalRequests;
+    stats.totalPromptTokens = core.totalPromptTokens;
+    stats.totalCompletionTokens = core.totalCompletionTokens;
+    stats.totalCachedTokens = core.totalCachedTokens;
+    stats.totalCost = core.totalCost;
+    // Overlay writes lastUsed into buckets, so daily hits work on copies.
+    const copy = useDailySummary ? cloneBucketMap : (m) => m;
+    stats.byProvider = copy(core.byProvider);
+    stats.byModel = copy(core.byModel);
+    stats.byAccount = copy(core.byAccount);
+    stats.byApiKey = copy(core.byApiKey);
+    stats.byEndpoint = copy(core.byEndpoint);
+  }
+  let oldestTs = null;
 
-  if (useDailySummary) {
-    const periodDays = { "7d": 7, "30d": 30, "60d": 60 };
-    const maxDays = periodDays[period] || null;
+  if (!cachedValid && useDailySummary) {
     const dayRows = loadDaysInRange(db, maxDays);
 
     for (const dr of dayRows) {
@@ -924,47 +995,68 @@ export async function getUsageStats(period = "all", keyId = null, view = null) {
       }
     }
 
+    stats.totalRequests = Object.values(stats.byProvider).reduce((sum, p) => sum + (p.requests || 0), 0);
+    if (cacheMap.size >= 8) cacheMap.delete(cacheMap.keys().next().value);
+    // Re-read after loadDaysInRange so a reconcile marker write does not
+    // invalidate this entry on the next call.
+    cacheMap.set(cacheKey, {
+      usageState: readUsageState(), metaKey, windowStart,
+      core: {
+        totalRequests: stats.totalRequests,
+        totalPromptTokens: stats.totalPromptTokens,
+        totalCompletionTokens: stats.totalCompletionTokens,
+        totalCachedTokens: stats.totalCachedTokens,
+        totalCost: stats.totalCost,
+        byProvider: cloneBucketMap(stats.byProvider),
+        byModel: cloneBucketMap(stats.byModel),
+        byAccount: cloneBucketMap(stats.byAccount),
+        byApiKey: cloneBucketMap(stats.byApiKey),
+        byEndpoint: cloneBucketMap(stats.byEndpoint),
+      },
+    });
+    // A failed usageDaily reconcile must be retried on the next poll.
+    if (global._usageDailyReconcileFailed) cacheMap.delete(cacheKey);
+  }
+
+  if (useDailySummary) {
     // Overlay precise lastUsed timestamps from history.
     // ponytail: overlay scans only a recent window; entries older than that keep
     // day-level lastUsed from usageDaily. Upgrade to a materialized per-key
     // MAX(timestamp) table if exact old timestamps ever matter.
-    const OVERLAY_WINDOW_MS = 2 * 86400000;
-    const overlayCutoff = Math.max(
-      maxDays ? Date.now() - maxDays * 86400000 : 0,
-      Date.now() - OVERLAY_WINDOW_MS
-    );
     const histRows = db.all(
       `SELECT timestamp, provider, model, connectionId, apiKey, endpoint FROM usageHistory WHERE timestamp >= ?`,
-      [new Date(overlayCutoff).toISOString()]
+      [cutoffIso]
     );
     for (const e of histRows) {
       const ts = e.timestamp;
       const modelKey = e.provider ? `${e.model} (${e.provider})` : e.model;
-      if (stats.byModel[modelKey] && new Date(ts) > new Date(stats.byModel[modelKey].lastUsed)) stats.byModel[modelKey].lastUsed = ts;
+      if (stats.byModel[modelKey] && isLaterTimestamp(ts, stats.byModel[modelKey].lastUsed)) stats.byModel[modelKey].lastUsed = ts;
 
       if (e.connectionId) {
         const accountName = connectionMap[e.connectionId] || `Account ${e.connectionId.slice(0, 8)}...`;
         const accountKey = `${e.model} (${e.provider} - ${accountName})`;
-        if (stats.byAccount[accountKey] && new Date(ts) > new Date(stats.byAccount[accountKey].lastUsed)) stats.byAccount[accountKey].lastUsed = ts;
+        if (stats.byAccount[accountKey] && isLaterTimestamp(ts, stats.byAccount[accountKey].lastUsed)) stats.byAccount[accountKey].lastUsed = ts;
       }
 
       const apiKeyKey = (e.apiKey && typeof e.apiKey === "string")
         ? `${e.apiKey}|${e.model}|${e.provider || "unknown"}`
         : "local-no-key";
-      if (stats.byApiKey[apiKeyKey] && new Date(ts) > new Date(stats.byApiKey[apiKeyKey].lastUsed)) stats.byApiKey[apiKeyKey].lastUsed = ts;
+      if (stats.byApiKey[apiKeyKey] && isLaterTimestamp(ts, stats.byApiKey[apiKeyKey].lastUsed)) stats.byApiKey[apiKeyKey].lastUsed = ts;
 
       const endpoint = e.endpoint || "Unknown";
       const endpointKey = `${endpoint}|${e.model}|${e.provider || "unknown"}`;
-      if (stats.byEndpoint[endpointKey] && new Date(ts) > new Date(stats.byEndpoint[endpointKey].lastUsed)) stats.byEndpoint[endpointKey].lastUsed = ts;
+      if (stats.byEndpoint[endpointKey] && isLaterTimestamp(ts, stats.byEndpoint[endpointKey].lastUsed)) stats.byEndpoint[endpointKey].lastUsed = ts;
     }
-  } else {
+  } else if (!cachedValid) {
     // Daily totals do not preserve the connection and endpoint for each key.
     const filtered = db.all(
       `SELECT timestamp, provider, model, connectionId, apiKey, endpoint, promptTokens, completionTokens, cost, tokens FROM usageHistory WHERE timestamp >= ? ${selected ? "AND apiKey = ?" : ""}`,
-      [usageStart(period), ...keyParams]
+      [rawStart, ...keyParams]
     );
+    const apiKeyMeta = new Map();
 
     for (const r of filtered) {
+      if (period === "24h" && (!oldestTs || isLaterTimestamp(oldestTs, r.timestamp))) oldestTs = r.timestamp;
       const tokens = parseJson(r.tokens, {}) || {};
       const promptTokens = tokens.prompt_tokens || tokens.input_tokens || r.promptTokens || 0;
       const completionTokens = tokens.completion_tokens || tokens.output_tokens || r.completionTokens || 0;
@@ -993,7 +1085,7 @@ export async function getUsageStats(period = "all", keyId = null, view = null) {
       stats.byModel[modelKey].completionTokens += completionTokens;
       stats.byModel[modelKey].cachedTokens += cachedTokens;
       stats.byModel[modelKey].cost += entryCost;
-      if (new Date(r.timestamp) > new Date(stats.byModel[modelKey].lastUsed)) stats.byModel[modelKey].lastUsed = r.timestamp;
+      if (isLaterTimestamp(r.timestamp, stats.byModel[modelKey].lastUsed)) stats.byModel[modelKey].lastUsed = r.timestamp;
 
       if (wants("byAccount") && r.connectionId) {
         const accountName = connectionMap[r.connectionId] || `Account ${r.connectionId.slice(0, 8)}...`;
@@ -1006,15 +1098,20 @@ export async function getUsageStats(period = "all", keyId = null, view = null) {
         stats.byAccount[accountKey].completionTokens += completionTokens;
         stats.byAccount[accountKey].cachedTokens += cachedTokens;
         stats.byAccount[accountKey].cost += entryCost;
-        if (new Date(r.timestamp) > new Date(stats.byAccount[accountKey].lastUsed)) stats.byAccount[accountKey].lastUsed = r.timestamp;
+        if (isLaterTimestamp(r.timestamp, stats.byAccount[accountKey].lastUsed)) stats.byAccount[accountKey].lastUsed = r.timestamp;
       }
 
       if (wants("byApiKey")) {
         if (r.apiKey && typeof r.apiKey === "string") {
-          const apiKeyVal = r.apiKey.trim();
-          const keyInfo = apiKeyMap[apiKeyVal];
-          const apiKeyMasked = maskApiKey(apiKeyVal);
-          const keyName = keyInfo?.name || apiKeyMasked || r.apiKey.slice(0, 8) + "...";
+          let meta = apiKeyMeta.get(r.apiKey);
+          if (!meta) {
+            const apiKeyVal = r.apiKey.trim();
+            const keyInfo = apiKeyMap[apiKeyVal];
+            const apiKeyMasked = maskApiKey(apiKeyVal);
+            meta = { apiKeyMasked, keyName: keyInfo?.name || apiKeyMasked || r.apiKey.slice(0, 8) + "..." };
+            apiKeyMeta.set(r.apiKey, meta);
+          }
+          const { apiKeyMasked, keyName } = meta;
           // Filtered reports use the public ID. Preserve legacy buckets otherwise.
           const akKey = `${selected?.id ?? r.apiKey}|${r.model}|${r.provider || "unknown"}`;
           if (!stats.byApiKey[akKey]) {
@@ -1022,14 +1119,14 @@ export async function getUsageStats(period = "all", keyId = null, view = null) {
           }
           const ake = stats.byApiKey[akKey];
           ake.requests++; ake.promptTokens += promptTokens; ake.completionTokens += completionTokens; ake.cachedTokens += cachedTokens; ake.cost += entryCost;
-          if (new Date(r.timestamp) > new Date(ake.lastUsed)) ake.lastUsed = r.timestamp;
+          if (isLaterTimestamp(r.timestamp, ake.lastUsed)) ake.lastUsed = r.timestamp;
         } else {
           if (!stats.byApiKey["local-no-key"]) {
             stats.byApiKey["local-no-key"] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, provider: providerDisplayName, apiKeyMasked: null, keyName: "Local (No API Key)", apiKeyKey: "local-no-key", lastUsed: r.timestamp };
           }
           const ake = stats.byApiKey["local-no-key"];
           ake.requests++; ake.promptTokens += promptTokens; ake.completionTokens += completionTokens; ake.cachedTokens += cachedTokens; ake.cost += entryCost;
-          if (new Date(r.timestamp) > new Date(ake.lastUsed)) ake.lastUsed = r.timestamp;
+          if (isLaterTimestamp(r.timestamp, ake.lastUsed)) ake.lastUsed = r.timestamp;
         }
       }
 
@@ -1041,11 +1138,29 @@ export async function getUsageStats(period = "all", keyId = null, view = null) {
       }
       const epe = stats.byEndpoint[epKey];
       epe.requests++; epe.promptTokens += promptTokens; epe.completionTokens += completionTokens; epe.cachedTokens += cachedTokens; epe.cost += entryCost;
-      if (new Date(r.timestamp) > new Date(epe.lastUsed)) epe.lastUsed = r.timestamp;
+      if (isLaterTimestamp(r.timestamp, epe.lastUsed)) epe.lastUsed = r.timestamp;
     }
   }
 
-  stats.totalRequests = Object.values(stats.byProvider).reduce((sum, p) => sum + (p.requests || 0), 0);
+  if (!cachedValid && !useDailySummary) {
+    stats.totalRequests = Object.values(stats.byProvider).reduce((sum, p) => sum + (p.requests || 0), 0);
+    if (cacheMap.size >= 8) cacheMap.delete(cacheMap.keys().next().value);
+    cacheMap.set(cacheKey, {
+      usageState, metaKey, windowStart, oldestTs,
+      core: {
+        totalRequests: stats.totalRequests,
+        totalPromptTokens: stats.totalPromptTokens,
+        totalCompletionTokens: stats.totalCompletionTokens,
+        totalCachedTokens: stats.totalCachedTokens,
+        totalCost: stats.totalCost,
+        byProvider: stats.byProvider,
+        byModel: stats.byModel,
+        byAccount: stats.byAccount,
+        byApiKey: stats.byApiKey,
+        byEndpoint: stats.byEndpoint,
+      },
+    });
+  }
   for (const name of LARGE_MAPS) if (!wants(name)) delete stats[name];
   return stats;
 }
