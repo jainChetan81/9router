@@ -24,6 +24,8 @@ npm run build && PORT=20128 HOSTNAME=0.0.0.0 npm run start           # productio
 - Bun variants: `npm run dev:bun` / `build:bun` / `start:bun`.
 - Default runtime port is **20128** (dashboard at `/dashboard`, API at `/v1`).
 - Lint: `npx eslint .` (config `eslint.config.mjs`, extends `eslint-config-next`).
+- Lint during work: only the files you changed (2 s to 3 s; the full run takes about 100 s). ESLint checks each file alone, so the result for those files is the same:
+  `npx eslint $(git diff --name-only --diff-filter=AM master -- '*.js' '*.mjs' '*.jsx')`
 
 CLI package (`cli/`):
 ```bash
