@@ -52,7 +52,7 @@ describe("DB Concurrency — atomic safety", () => {
   });
 
   it("200 parallel saveRequestDetail → all flushed", async () => {
-    await db.updateSettings({ enableObservability: true, observabilityBatchSize: 10 });
+    await db.updateSettings({ enableObservability: true, observabilityBatchSize: 10, observabilityFlushIntervalMs: 50 });
 
     const N = 200;
     const promises = [];
@@ -66,7 +66,7 @@ describe("DB Concurrency — atomic safety", () => {
     await Promise.all(promises);
 
     // Wait for any timer-based flush
-    await new Promise((r) => setTimeout(r, 6000));
+    await new Promise((r) => setTimeout(r, 500));
 
     const list = await db.getRequestDetails({ provider: "openai", pageSize: 500 });
     expect(list.pagination.totalItems).toBeGreaterThanOrEqual(N);
